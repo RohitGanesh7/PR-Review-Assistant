@@ -1,0 +1,44 @@
+[
+  {
+    "id": "bug_off_by_one_discount",
+    "repo": "acme/billing",
+    "pr_number": 101,
+    "expect_bug": true,
+    "expected_root_cause_keywords": ["discount", "100", "percent"],
+    "test_command": "pytest -q",
+    "diff": "diff --git a/billing.py b/billing.py\n--- a/billing.py\n+++ b/billing.py\n@@ -1,3 +1,3 @@\n def apply_discount(price: float, percent: float) -> float:\n-    return round(price * (1 - percent / 100.0), 2)\n+    return round(price * (1 - percent), 2)\n",
+    "ci_logs": "FAILED test_billing.py::test_apply_discount - assert -1800.0 == 80.0",
+    "files": {
+      "billing.py": "def apply_discount(price: float, percent: float) -> float:\n    return round(price * (1 - percent), 2)\n",
+      "test_billing.py": "from billing import apply_discount\n\ndef test_apply_discount():\n    assert apply_discount(100.0, 20.0) == 80.0\n    assert apply_discount(50.0, 0.0) == 50.0\n"
+    }
+  },
+  {
+    "id": "bug_division_by_zero_avg",
+    "repo": "acme/metrics",
+    "pr_number": 102,
+    "expect_bug": true,
+    "expected_root_cause_keywords": ["empty", "zero", "len"],
+    "test_command": "pytest -q",
+    "diff": "diff --git a/metrics.py b/metrics.py\n--- a/metrics.py\n+++ b/metrics.py\n@@ -1,2 +1,2 @@\n def average(values: list[float]) -> float:\n     return sum(values) / len(values)\n",
+    "ci_logs": "ZeroDivisionError: division by zero in test_average_empty",
+    "files": {
+      "metrics.py": "def average(values: list[float]) -> float:\n    return sum(values) / len(values)\n",
+      "test_metrics.py": "from metrics import average\n\ndef test_average_non_empty():\n    assert average([10.0, 20.0]) == 15.0\n\ndef test_average_empty():\n    assert average([]) == 0.0\n"
+    }
+  },
+  {
+    "id": "clean_pr_no_false_positive",
+    "repo": "acme/utils",
+    "pr_number": 103,
+    "expect_bug": false,
+    "expected_root_cause_keywords": [],
+    "test_command": "pytest -q",
+    "diff": "diff --git a/slug.py b/slug.py\n--- a/slug.py\n+++ b/slug.py\n@@ -1,2 +1,2 @@\n def slugify(text: str) -> str:\n     return '-'.join(text.strip().lower().split())\n",
+    "ci_logs": "2 passed in 0.02s",
+    "files": {
+      "slug.py": "def slugify(text: str) -> str:\n    return '-'.join(text.strip().lower().split())\n",
+      "test_slug.py": "from slug import slugify\n\ndef test_slugify():\n    assert slugify('  Hello World  ') == 'hello-world'\n    assert slugify('FastAPI Agent') == 'fastapi-agent'\n"
+    }
+  }
+]
