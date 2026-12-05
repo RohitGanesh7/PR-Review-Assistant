@@ -12,6 +12,7 @@ from app.llm.gemini import GeminiClient
 from app.models.schemas import (
     AgentAnalysisOutput,
     PatchProposal,
+    RiskAssessment,
     SandboxRunResult,
     TriageRequest,
 )
@@ -43,6 +44,7 @@ class TriageGraphState(TypedDict, total=False):
     request: TriageRequest
     filtered_diff: str
     trimmed_logs: str
+    risk_assessment: RiskAssessment | None
     baseline_sandbox: SandboxRunResult | None
     verified_sandbox: SandboxRunResult | None
     analysis: AgentAnalysisOutput | None
@@ -79,6 +81,93 @@ def trim_logs(logs: str, max_chars: int) -> str:
     return "[earlier logs truncated]\n" + logs[-max_chars:]
 
 
+SENSITIVE_AREA_RULES: tuple[tuple[str, tuple[str, ...], int], ...] = (
+    ("auth/security", ("auth", "oauth", "jwt", "token", "secret", "security", "crypto", "password"), 25),
+    ("database/migrations", ("migration", "alembic", "schema", "models", "db.py", "sql"), 20),
+    ("ci/infrastructure", (".github/", "dockerfile", "docker-compose", "ci", "workflow", "deploy"), 18),
+    ("dependencies", ("requirements", "package.json", "pyproject.toml", "poetry.lock", "package-lock"), 15),
+    ("api/routes", ("router", "routes", "endpoint", "api/", "webhook"), 12),
+)
+
+
+def assess_pr_risk(diff: str, files: dict[str, str], ci_logs: str = "") -> RiskAssessment:
+    """Compute a deterministic PR risk and blast-radius assessment from diff and file paths."""
+    touched_files: set[str] = set()
+    lines_added = 0
+    lines_removed = 0
+
+    for line in (diff or "").splitlines():
+        if line.startswith("diff --git "):
+            parts = line.split()
+            if len(parts) >= 4:
+                touched_files.add(parts[3].removeprefix("b/"))
+        elif line.startswith("+++ b/"):
+            touched_files.add(line[6:].strip())
+        elif line.startswith("+") and not line.startswith("+++"):
+            lines_added += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            lines_removed += 1
+
+    if not touched_files and files:
+        touched_files = set(files.keys())
+
+    files_changed = len(touched_files)
+    total_churn = lines_added + lines_removed
+
+    score = 0
+    reasons: list[str] = []
+    sensitive_areas: list[str] = []
+
+    if files_changed >= 10:
+        score += 25
+        reasons.append(f"Large blast radius ({files_changed} files changed)")
+    elif files_changed >= 4:
+        score += 12
+        reasons.append(f"Multiple files touched ({files_changed} files)")
+    elif files_changed > 0:
+        score += 5
+
+    if total_churn >= 300:
+        score += 25
+        reasons.append(f"High code churn (+{lines_added}/-{lines_removed} lines)")
+    elif total_churn >= 80:
+        score += 12
+        reasons.append(f"Moderate code churn (+{lines_added}/-{lines_removed} lines)")
+    elif total_churn > 0:
+        score += 5
+
+    lowered_paths = [p.lower() for p in touched_files]
+    for area, keywords, weight in SENSITIVE_AREA_RULES:
+        if any(any(kw in path for kw in keywords) for path in lowered_paths):
+            sensitive_areas.append(area)
+            score += weight
+            reasons.append(f"Touches sensitive area: {area}")
+
+    if ci_logs and ci_logs.strip():
+        score += 15
+        reasons.append("Includes failing CI logs")
+
+    score = min(100, score)
+    if score >= 75:
+        level = "critical"
+    elif score >= 50:
+        level = "high"
+    elif score >= 25:
+        level = "medium"
+    else:
+        level = "low"
+
+    return RiskAssessment(
+        score=score,
+        level=level,
+        files_changed=files_changed,
+        lines_added=lines_added,
+        lines_removed=lines_removed,
+        sensitive_areas=sensitive_areas,
+        reasons=reasons,
+    )
+
+
 def apply_patch_to_files(
     files: dict[str, str], patch: PatchProposal
 ) -> tuple[dict[str, str], str | None]:
@@ -111,9 +200,11 @@ def build_triage_graph(
 
     def context_node(state: TriageGraphState) -> TriageGraphState:
         req = state["request"]
+        filtered = filter_diff(req.diff, cfg.max_diff_chars)
         return {
-            "filtered_diff": filter_diff(req.diff, cfg.max_diff_chars),
+            "filtered_diff": filtered,
             "trimmed_logs": trim_logs(req.ci_logs, cfg.max_log_chars),
+            "risk_assessment": assess_pr_risk(req.diff, req.files, req.ci_logs),
             "attempts": 0,
             "prompt_tokens": 0,
             "output_tokens": 0,

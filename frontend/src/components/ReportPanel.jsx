@@ -15,6 +15,12 @@ export function statusBadgeClass(status) {
   return "blue";
 }
 
+export function riskBadgeClass(level) {
+  if (level === "critical" || level === "high") return "red";
+  if (level === "medium") return "amber";
+  return "green";
+}
+
 export function statusLabel(status) {
   const labels = {
     awaiting_approval: "Needs Approval",
@@ -78,7 +84,48 @@ export default function ReportPanel({ report, onDecision, deciding, githubConnec
           <div className="kpi-label">Response Time</div>
           <div className="kpi-value">{(report.latency_ms / 1000).toFixed(1)}s</div>
         </div>
+        {report.risk_assessment && (
+          <div className="kpi">
+            <div className="kpi-label">PR Risk</div>
+            <div className="kpi-value" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span className={`badge ${riskBadgeClass(report.risk_assessment.level)}`}>
+                {report.risk_assessment.level.toUpperCase()} ({report.risk_assessment.score}/100)
+              </span>
+            </div>
+          </div>
+        )}
       </div>
+
+      {report.risk_assessment && (
+        <div
+          className="finding-item"
+          style={{ marginBottom: 16, display: "flex", flexDirection: "column", gap: 6 }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+            <strong>Blast Radius</strong>
+            <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>
+              {report.risk_assessment.files_changed} file(s) · +{report.risk_assessment.lines_added} / -
+              {report.risk_assessment.lines_removed} lines
+            </span>
+          </div>
+          {report.risk_assessment.sensitive_areas?.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {report.risk_assessment.sensitive_areas.map((area) => (
+                <span key={area} className="badge amber">
+                  {area}
+                </span>
+              ))}
+            </div>
+          )}
+          {report.risk_assessment.reasons?.length > 0 && (
+            <ul style={{ margin: "4px 0 0 18px", padding: 0, fontSize: "0.85rem", color: "var(--muted)" }}>
+              {report.risk_assessment.reasons.map((reason, i) => (
+                <li key={i}>{reason}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div style={{ marginBottom: 16 }}>
         <label>What Happened</label>
