@@ -87,6 +87,18 @@ class TriageRequest(BaseModel):
     source: Literal["webhook", "manual", "eval"] = "manual"
 
 
+class RiskAssessment(BaseModel):
+    """Deterministic PR risk and blast-radius assessment."""
+
+    score: int = Field(ge=0, le=100, description="Risk score 0-100.")
+    level: Literal["low", "medium", "high", "critical"] = "low"
+    files_changed: int = 0
+    lines_added: int = 0
+    lines_removed: int = 0
+    sensitive_areas: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+
+
 class TriageReport(BaseModel):
     """Complete persisted report for a triage run."""
 
@@ -104,6 +116,7 @@ class TriageReport(BaseModel):
     baseline_sandbox: SandboxRunResult | None = None
     verified_sandbox: SandboxRunResult | None = None
     patch_verified: bool = False
+    risk_assessment: RiskAssessment | None = None
     attempts: int = 0
     prompt_tokens: int = 0
     output_tokens: int = 0

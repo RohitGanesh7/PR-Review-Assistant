@@ -62,6 +62,7 @@ class TriageService:
             report.baseline_sandbox = final_state.get("baseline_sandbox")
             report.verified_sandbox = final_state.get("verified_sandbox")
             report.patch_verified = bool(final_state.get("patch_verified", False))
+            report.risk_assessment = final_state.get("risk_assessment")
             report.attempts = int(final_state.get("attempts", 0))
             report.prompt_tokens = int(final_state.get("prompt_tokens", 0))
             report.output_tokens = int(final_state.get("output_tokens", 0))
